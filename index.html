@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#06080e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>照见 · ZHAO JIAN</title>
+<link rel="stylesheet" href="./css/app.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ================= 首页 ================= -->
+  <section class="screen" data-screen="home">
+    <div class="halo" aria-hidden="true"></div>
+    <header class="brand">
+      <div class="seal-mark">照</div>
+      <div class="brand-txt"><b>照见</b><i>ZHAO JIAN</i></div>
+    </header>
+
+    <main class="home-main">
+      <p class="kicker">以相为牌 · 一照一世界</p>
+      <h1 class="title">照见</h1>
+      <p class="lede">上传一张照片。<br>它的每一个字节，决定这张牌的一切。</p>
+
+      <div class="tier-legend">
+        <span style="--c:#9aa6b8">N</span>
+        <span style="--c:#5aa2ff">R</span>
+        <span style="--c:#a96cff">SR</span>
+        <span style="--c:#ffb53a">SSR</span>
+        <span class="ur">UR</span>
+      </div>
+    </main>
+
+    <footer class="home-foot">
+      <button class="btn btn-primary" id="btn-forge"><span>照 一 张</span></button>
+      <button class="btn btn-ghost" id="btn-duel"><span>开 一 局</span></button>
+      <p class="fine">不存档 · 不上传 · 只在对局里存在</p>
+    </footer>
+  </section>
+
+  <!-- ================= 显影（开包） ================= -->
+  <section class="screen" data-screen="forge">
+    <div class="stage" id="forge-stage"></div>
+    <div class="forge-hud">
+      <p class="forge-phase" id="forge-phase">封 缄</p>
+      <p class="forge-hint" id="forge-hint">轻触撕开</p>
+    </div>
+  </section>
+
+  <!-- ================= 检视 ================= -->
+  <section class="screen" data-screen="inspect">
+    <header class="topbar">
+      <button class="icon-btn" id="inspect-back" aria-label="返回">‹</button>
+      <span class="topbar-t">检 视</span>
+      <span class="topbar-r" id="inspect-tier"></span>
+    </header>
+
+    <div class="stage" id="inspect-stage"></div>
+
+    <div class="sheet" id="inspect-sheet">
+      <div class="sheet-grip"></div>
+
+      <div class="sheet-head">
+        <div class="sh-l">
+          <div class="cname"><span id="i-name">—</span><i>之相</i></div>
+          <div class="cmeta"><span id="i-tier"></span><span id="i-serial"></span></div>
+        </div>
+        <div class="sh-r">
+          <span class="sh-k">六维合</span>
+          <b id="i-total">0</b>
+        </div>
+      </div>
+
+      <div class="attrs" id="i-attrs"></div>
+
+      <div class="celeb">
+        <div class="seal" id="i-seal">替</div>
+        <div class="celeb-txt">
+          <span class="ck">替 身</span>
+          <b id="i-celeb">—</b>
+          <span id="i-life"></span>
+        </div>
+        <div class="celeb-move">
+          <span class="ck">相 术</span>
+          <b id="i-move">—</b>
+        </div>
+      </div>
+
+      <p class="verse" id="i-verse"></p>
+
+      <div class="sheet-actions">
+        <button class="btn btn-ghost" id="btn-again">再照一张</button>
+        <button class="btn btn-primary" id="btn-home">回首页</button>
+      </div>
+      <p class="hint">按住卡面拖动 · 360° 检视 · 可翻到背面</p>
+    </div>
+  </section>
+
+  <!-- ================= 大厅 ================= -->
+  <section class="screen" data-screen="lobby">
+    <header class="topbar">
+      <button class="icon-btn" id="lobby-back" aria-label="返回">‹</button>
+      <span class="topbar-t">开 一 局</span>
+      <span class="topbar-r"></span>
+    </header>
+
+    <div class="lobby-body">
+      <h2 class="lobby-h">和对面那个人，<br>比三张照片。</h2>
+      <p class="lobby-sub">三局两胜。每局各出一张相，比完就散。</p>
+
+      <div class="code-field">
+        <label for="code-input">房 间 码</label>
+        <input id="code-input" inputmode="numeric" maxlength="4" placeholder="0000" autocomplete="off" spellcheck="false">
+      </div>
+
+      <button class="btn btn-primary" id="btn-join">用这个码进入</button>
+      <div class="or"><span>或</span></div>
+      <button class="btn btn-ghost" id="btn-create">开一个新房间</button>
+
+      <button class="text-btn" id="btn-solo">先单人试演一局</button>
+    </div>
+  </section>
+
+  <!-- ================= 等对手 ================= -->
+  <section class="screen" data-screen="wait">
+    <div class="wait-body">
+      <p class="wait-k">把这四位数字<br>告诉对面</p>
+      <div class="code-big" id="code-big">
+        <span></span><span></span><span></span><span></span>
+      </div>
+      <p class="wait-s"><i></i>等待对手进入</p>
+      <button class="btn btn-ghost" id="wait-cancel">取消</button>
+    </div>
+  </section>
+
+  <!-- ================= 对局 ================= -->
+  <section class="screen" data-screen="round">
+    <header class="round-top">
+      <div class="rt-l">
+        <b id="r-round">第一局</b>
+        <span id="r-rule">合力</span>
+      </div>
+      <div class="rt-score">
+        <span class="me" id="r-me">0</span><i>:</i><span class="op" id="r-op">0</span>
+      </div>
+    </header>
+
+    <div class="stage duel" id="duel-stage">
+      <div class="ghost g-a"><span>我</span></div>
+      <div class="ghost g-b"><span>对方</span></div>
+    </div>
+    <div class="duel-labels">
+      <div class="dl" id="cap-me"><span>我</span><b>待出牌</b></div>
+      <div class="dl r" id="cap-op"><span>对方</span><b>待出牌</b></div>
+    </div>
+
+    <div class="round-bottom">
+      <div class="pb on" id="pb-pick">
+        <button class="btn btn-primary" id="btn-pick">选一张照片出战</button>
+        <p class="note">对面看得见你的照片，看不见你的牌。</p>
+      </div>
+
+      <div class="pb" id="pb-wait">
+        <div class="waitline"><i></i><span>已锁定，等对面出牌</span></div>
+      </div>
+
+      <div class="pb" id="pb-verdict">
+        <div class="vrule" id="v-rule">合力</div>
+        <div class="vnums">
+          <div class="vnum a"><span>我</span><b id="v-me">0</b></div>
+          <div class="vvs">对</div>
+          <div class="vnum b"><span>对面</span><b id="v-op">0</b></div>
+        </div>
+        <div class="vres" id="v-res">胜</div>
+        <button class="btn btn-primary" id="btn-next">下一局</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 结算 ================= -->
+  <section class="screen" data-screen="result">
+    <div class="res-body">
+      <p class="res-k">三 局 两 胜</p>
+      <div class="res-seal" id="res-seal">胜</div>
+      <div class="res-score"><b id="res-me">0</b><i>:</i><b id="res-op">0</b></div>
+      <ul class="res-rounds" id="res-rounds"></ul>
+      <p class="fine">牌不存档 · 离开即散</p>
+      <div class="res-actions">
+        <button class="btn btn-ghost" id="btn-rematch">再来一局</button>
+        <button class="btn btn-primary" id="btn-result-home">回首页</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="grain" aria-hidden="true"></div>
+  <div id="toast" class="toast"></div>
+</div>
+
+<input id="file" type="file" accept="image/*" hidden>
+<script type="module" src="./js/app.js"></script>
+</body>
+</html>
