@@ -6,7 +6,9 @@ import { readPhoto, loadImage, pickImage, enqueuePick } from './photo.js';
 import { CardStage, TIER_CSS, TIER_GLOW_CSS } from './stage.js';
 import { PackScene } from './pack.js';
 import { DuelScene } from './duel.js';
-import { Net } from './net.js';
+import { P2P, sessionCode } from './p2p.js';
+import { qrCanvas } from './qr.js';
+import { startScan, scanFile } from './scan.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -42,9 +44,19 @@ const B = {
   peerRematch: false,
 };
 
-let net = null;
+let p2p = null;
 let solo = false;
 let inspectStage = null;
+
+// 邀请码交换的临时状态
+const L = {
+  mode: null,      // 'host' | 'guest'
+  code: '',        // 我这边要展示的那串码
+  offer: '',       // 房主的 offer（客人留着算编号）
+  answer: '',      // 客人的 answer
+  scan: null,      // 扫码控制器
+  timer: 0,
+};
 
 /* ============================ 基础 ============================ */
 
@@ -97,6 +109,7 @@ async function startForge() {
   await sleep(60);
 
   const pack = new PackScene($('#forge-stage'));
+  S.pack = pack;
   pack.onPhase = p => {
     if (p === 'sealed') {
       $('#forge-phase').textContent = '封 缄';
@@ -114,6 +127,7 @@ async function startForge() {
     await pack.play(card, ph.img);
   } finally {
     pack.dispose();
+    S.pack = null;
     S.busy = false;
   }
   await openInspect(card, ph.img);
@@ -152,59 +166,161 @@ function fillSheet(card) {
     </div>`).join('');
 }
 
-/* ============================ 网络 ============================ */
+/* ============================ 直连（真 P2P） ============================ */
+// 没有任何服务器参与：房主出一串 offer，对面扫/粘之后回一串 answer，
+// 通道一通就直接开打。静态托管（GitHub Pages）也照样能玩。
 
-async function ensureNet() {
-  if (solo) return true;
-  if (!net) {
-    net = new Net();
-    net.on('room', onRoom);
-    net.on('peer-joined', () => startBattle());
-    net.on('peer-left', onPeerLeft);
-    net.on('relay', m => onRelay(m.payload));
-    net.on('error', m => toast(m.msg || '出错了'));
-    net.on('closed', () => {
-      if (S.inBattle) {
-        S.inBattle = false;
-        toast('连接断了');
-        cleanupBattle();
-        go('home');
-      }
-    });
-  }
-  try {
-    await net.connect();
-    return true;
-  } catch {
-    toast('连不上服务器');
-    return false;
-  }
+function newPeer() {
+  p2p?.close();
+  p2p = new P2P();
+  p2p.onmessage = m => onRelay(m);
+  p2p.onopen = () => {
+    clearTimeout(L.timer);
+    hideScan();
+    startBattle();
+  };
+  p2p.onclose = () => {
+    if (!S.inBattle) return;
+    S.inBattle = false;
+    toast('直连断了');
+    cleanupBattle();
+    go('home');
+  };
+  return p2p;
 }
 
-function onRoom(m) {
-  S.room = m.code;
-  S.role = m.role;
-  // 访客进房时房间已经是两个人了，服务器用 waiting:false 告诉他可以直接开打
-  // （房主是靠 peer-joined 触发的，访客没有这条消息，不读这个标记就会一直卡在等待页）
-  if (m.waiting === false) {
-    startBattle();
-    return;
-  }
-  showCode(m.code);
+function setLinkUI({ title, kicker, tip, qr = true, copy = true, scan = true, paste = true }) {
+  $('#link-title').textContent = title;
+  $('#link-k').textContent = kicker;
+  if (tip) $('#link-tip').textContent = tip;
+  $('#qr-wrap').hidden = !qr;
+  $('#link-ghost').hidden = qr;
+  $('#btn-copy').hidden = !copy;
+  $('#btn-scan').hidden = !scan;
+  $('#link-acts').hidden = !copy && !scan;
+  $('#paste-row').hidden = !paste;
+}
+
+/** 加入方第一步：先拿到对面的邀请码（扫码或粘贴），此时还没出二维码 */
+function guestEntry() {
+  solo = false;
+  L.mode = 'guest';
+  L.offer = '';
+  L.code = '';
+  L.answer = '';
+  L.err = '';
+  go('link');
+  setLinkUI({
+    title: '加 入',
+    kicker: '扫对面的邀请码',
+    tip: '对面先点「我来开局」。他屏幕上那串码，扫一下，或者让他发给你粘上。',
+    qr: false, copy: false, scan: true, paste: true,
+  });
+}
+
+function showQR(code) {
+  const box = $('#qr-box');
+  box.innerHTML = '';
+  // .qr-wrap 宽度是 min(76vw, 292px)，减去 12px×2 内边距就是画布的 CSS 宽度。
+  // 按 CSS 宽度 × 像素比取整数倍，画布和设备像素基本 1:1，模块边缘才不会糊。
+  const cssW = Math.max(160, Math.min(window.innerWidth * 0.76, 292) - 24);
+  const target = cssW * (window.devicePixelRatio || 1);
+  const cv = qrCanvas(code, { target });
+  cv.style.width = '100%';
+  cv.style.height = 'auto';
+  cv.style.imageRendering = 'pixelated';
+  box.appendChild(cv);
+  $('#qr-fade').hidden = true;
+}
+
+function waitScreen(session) {
+  showCode(session);
+  $('#wait-txt').textContent = '正在打通直连';
   go('wait');
 }
 
-function onPeerLeft() {
-  if (!S.inBattle) return;
-  S.inBattle = false;
-  toast('对面走了');
-  cleanupBattle();
-  go('home');
+/** 房主：出 offer，等对面回 answer */
+async function hostGame() {
+  solo = false;
+  L.mode = 'host';
+  L.offer = '';
+  L.code = '';
+  L.answer = '';
+  L.err = '';
+  go('link');
+  setLinkUI({
+    title: '邀 请',
+    kicker: '让对面扫这张码',
+    tip: '对面扫完会回一张应答码，你再扫回来就连上了。',
+  });
+  $('#link-session').textContent = '';
+  $('#qr-box').innerHTML = '';
+  $('#qr-fade').hidden = false;
+
+  const p = newPeer();
+  try {
+    L.offer = await p.host();
+  } catch (e) {
+    toast(e.message || '邀请码没生成出来');
+    go('lobby');
+    return;
+  }
+  L.code = L.offer;
+  showQR(L.offer);
+  $('#link-session').textContent = sessionCode(L.offer);
+}
+
+/** 客人：拿 offer 算 answer */
+async function guestGame(offerCode) {
+  solo = false;
+  L.mode = 'guest';
+  L.offer = offerCode.trim();
+  L.code = '';
+  L.answer = '';
+  go('link');
+  setLinkUI({
+    title: '应 答',
+    kicker: '把这张码给房主扫',
+    tip: '房主扫完，两边就直连上了。',
+    qr: true, copy: true, scan: false, paste: false,
+  });
+  $('#link-session').textContent = sessionCode(L.offer);
+  $('#qr-box').innerHTML = '';
+  $('#qr-fade').hidden = false;
+
+  const p = newPeer();
+  try {
+    L.answer = await p.guest(L.offer);
+  } catch (e) {
+    toast('这串码对不上');
+    go('lobby');
+    return;
+  }
+  L.code = L.answer;
+  showQR(L.answer);
+}
+
+/** 房主：收回 answer */
+async function takeAnswer(answerCode) {
+  if (!p2p || L.mode !== 'host') return;
+  try {
+    await p2p.accept(answerCode.trim());
+  } catch (e) {
+    L.err = e?.message || String(e);
+    toast('应答码对不上');
+    return;
+  }
+  waitScreen(sessionCode(L.offer));
+  // 通道正常几秒内就通；超时给个提示，别让人干等
+  clearTimeout(L.timer);
+  L.timer = setTimeout(() => {
+    if (S.screen === 'wait') $('#wait-txt').textContent = '还没通，可能网络挡了 UDP';
+  }, 9000);
 }
 
 function netRelay(p) {
   if (solo) { fakePeer(p); return; }
-  net?.relay(p);
+  p2p?.send(p);
 }
 
 function cleanupBattle() {
@@ -218,6 +334,37 @@ function cleanupBattle() {
 function showCode(code) {
   const box = $('#code-big');
   [...code].forEach((ch, i) => { box.children[i].textContent = ch; });
+}
+
+/* ---------------- 扫码 ---------------- */
+
+async function openScan() {
+  const layer = $('#scan');
+  const video = $('#scan-video');
+  layer.hidden = false;
+  $('#scan-tip').textContent = '把对面的二维码放进框里';
+
+  try {
+    L.scan = await startScan(video, text => {
+      hideScan();
+      onScanned(text);
+    }, hint => { if (hint) $('#scan-tip').textContent = hint; });
+  } catch {
+    $('#scan-tip').textContent = '摄像头打不开——用「从相册选」，或者直接粘贴';
+  }
+}
+
+function hideScan() {
+  L.scan?.stop();
+  L.scan = null;
+  $('#scan').hidden = true;
+}
+
+function onScanned(text) {
+  const t = String(text || '').trim();
+  if (!t) return;
+  if (L.mode === 'host') takeAnswer(t);
+  else guestGame(t);
 }
 
 /* ============================ 对战流程 ============================ */
@@ -517,22 +664,63 @@ $('#btn-home').addEventListener('click', () => {
 
 $('#lobby-back').addEventListener('click', () => go('home'));
 
-$('#btn-create').addEventListener('click', async () => {
-  solo = false;
-  if (!await ensureNet()) return;
-  net.send({ t: 'create' });
+$('#btn-host').addEventListener('click', hostGame);
+
+// 「扫码加入」先开摄像头；打不开就用相册或粘贴
+$('#btn-guest').addEventListener('click', guestEntry);
+
+$('#link-back').addEventListener('click', () => {
+  hideScan();
+  clearTimeout(L.timer);
+  p2p?.close();
+  p2p = null;
+  L.mode = null;
+  L.code = '';
+  L.offer = '';
+  L.answer = '';
+  go('lobby');
 });
 
-$('#btn-join').addEventListener('click', async () => {
-  const code = ($('#code-input').value || '').replace(/\D/g, '');
-  if (code.length !== 4) return toast('房间码是四位数字');
-  solo = false;
-  if (!await ensureNet()) return;
-  net.send({ t: 'join', code });
+$('#btn-copy').addEventListener('click', async () => {
+  const code = L.code;
+  if (!code) return;
+  try {
+    await navigator.clipboard.writeText(code);
+    toast('已复制，发给对面就行');
+  } catch {
+    // 没有剪贴板权限就把码摊开，让人手动选
+    $('#paste-in').value = code;
+    $('#paste-in').select();
+    toast('已填进输入框，长按复制');
+  }
 });
 
-$('#code-input').addEventListener('input', e => {
-  e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4);
+$('#btn-scan').addEventListener('click', openScan);
+
+$('#btn-paste').addEventListener('click', () => {
+  const v = ($('#paste-in').value || '').trim();
+  if (!v) return toast('先把对面那串码粘进来');
+  onScanned(v);
+});
+
+$('#paste-in').addEventListener('keydown', e => {
+  if (e.key === 'Enter') $('#btn-paste').click();
+});
+
+$('#scan-cancel').addEventListener('click', hideScan);
+
+$('#scan-file').addEventListener('change', async e => {
+  const f = e.target.files?.[0];
+  e.target.value = '';
+  if (!f) return;
+  $('#scan-tip').textContent = '正在识别…';
+  const text = await scanFile(f).catch(() => '');
+  if (!text) {
+    $('#scan-tip').textContent = '这张图里没找到二维码，再试一张';
+    return;
+  }
+  hideScan();
+  onScanned(text);
 });
 
 $('#btn-solo').addEventListener('click', () => {
@@ -542,9 +730,10 @@ $('#btn-solo').addEventListener('click', () => {
 });
 
 $('#wait-cancel').addEventListener('click', () => {
-  net?.close();
-  net = null;
-  S.room = null;
+  clearTimeout(L.timer);
+  p2p?.close();
+  p2p = null;
+  L.mode = null;
   go('home');
 });
 
@@ -568,8 +757,8 @@ $('#btn-rematch').addEventListener('click', () => {
 });
 
 $('#btn-result-home').addEventListener('click', () => {
-  net?.close();
-  net = null;
+  p2p?.close();
+  p2p = null;
   solo = false;
   S.room = null;
   S.inBattle = false;
@@ -620,6 +809,23 @@ if (qs.get('e2e')) {
   window.__zj = {
     screen: () => S.screen,
     code: () => [...$('#code-big').children].map(e => e.textContent).join(''),
+    // 直连握手：不走摄像头，直接拿码 / 喂码，等价于扫码那一步
+    offer: () => L.offer,
+    answer: () => L.answer,
+    err: () => L.err,
+    raw: () => p2p?.pc?.localDescription?.sdp || '',
+    ice: () => p2p?.pc ? {
+      conn: p2p.pc.connectionState,
+      ice: p2p.pc.iceConnectionState,
+      gather: p2p.pc.iceGatheringState,
+      dc: p2p.dc ? p2p.dc.readyState : 'none',
+    } : null,
+    linkCode: () => L.code,
+    session: () => sessionCode(L.offer || ''),
+    connected: () => !!p2p?.open,
+    guest: code => guestGame(code),
+    accept: code => takeAnswer(code),
+    host: () => hostGame(),
     round: () => B.round,
     score: () => ({ me: B.score.me, op: B.score.op }),
     mine: () => B.mine && { digest: cardDigest(B.mine.card), total: B.mine.card.total, tier: B.mine.card.tierEn, name: B.mine.card.name },
@@ -654,9 +860,12 @@ if (qs.get('e2e')) {
       enqueuePick(new File([u], name || 'photo.jpg', { type: 'image/jpeg' }));
       return u.length;
     },
+    // 无头环境 rAF 被降频（dt 上限 0.05），靠这个把补间推完
     pump: (on = true) => {
       clearInterval(pumpTimer);
-      if (on) pumpTimer = setInterval(() => window.__duel?.st.fastForward(0.1), 30);
+      if (on) pumpTimer = setInterval(() => {
+        (window.__duel || S.pack)?.st.fastForward(0.12);
+      }, 30);
     },
   };
 }

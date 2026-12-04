@@ -7,7 +7,7 @@
 //     SSR 金色流光 + 强射线 + 光栅 + 闪烁颗粒
 //     UR  全彩虹 + 旋转彩色光环 + 彩虹眩光 + 浮游星点
 
-import * as THREE from '../vendor/three.module.js';
+import * as THREE from 'three';
 import { drawCardFace, drawCardBack, TEX_W, TEX_H } from './cardtex.js';
 
 export const CARD_W = 0.7;

@@ -1,0 +1,12 @@
+{
+  "name": "zhaojian",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "照见 · 照片锻卡 · WebRTC 直连三局两胜",
+  "scripts": {
+    "start": "node server.js 8123",
+    "test:qr": "node test-qr.mjs",
+    "test:e2e": "node test-e2e.mjs"
+  }
+}

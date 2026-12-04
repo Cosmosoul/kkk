@@ -1,7 +1,7 @@
 // 极简 three.js 舞台封装 + 补间
 // pack.js / duel.js 共用，避免每个场景重复写 renderer / resize / loop
 
-import * as THREE from '../vendor/three.module.js';
+import * as THREE from 'three';
 
 export const easeOutCubic = t => 1 - Math.pow(1 - t, 3);
 export const easeInCubic = t => t * t * t;

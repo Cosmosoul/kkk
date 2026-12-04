@@ -1,7 +1,7 @@
 // 显影：撕开一个封套，卡从光里升起来
 // 稀有度越高，光越强、粒子越多、卡翻得越久（N 干脆利落，UR 有 nova 感）
 
-import * as THREE from '../vendor/three.module.js';
+import * as THREE from 'three';
 import { makeStage, easeOutCubic, easeInOutCubic, easeOutBack, easeOutQuint, radialTexture } from './gl.js';
 import { createCardMesh, updateCardUniforms, TIER_GLOW_CSS } from './stage.js';
 

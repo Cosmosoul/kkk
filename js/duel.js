@@ -1,7 +1,7 @@
 // 对战舞台：两张卡先背面相对，翻开，然后撞在一起
 // winner: 'a' | 'b' | 'draw'
 
-import * as THREE from '../vendor/three.module.js';
+import * as THREE from 'three';
 import { makeStage, easeOutCubic, easeInCubic, easeOutBack, radialTexture } from './gl.js';
 import { createCardMesh, updateCardUniforms, TIER_GLOW_CSS } from './stage.js';
 
